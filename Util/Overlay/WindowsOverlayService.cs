@@ -187,7 +187,10 @@ namespace Archipelago.Core.Util.Overlay
                 const uint WS_EX_TRANSPARENT = 0x20;
                 const uint WS_EX_NOACTIVATE = 0x08000000;
                 const uint WS_EX_TOOLWINDOW = 0x00000080;
+                const uint WS_EX_LAYERED = 0x00080000;
                 const uint WS_POPUP = 0x80000000;
+                const byte LWA_ALPHA_VALUE = 255;
+                const uint LWA_ALPHA = 0x2;
 
                 var handle = _window!.Native!.Win32!.Value.Hwnd;
 
@@ -198,11 +201,18 @@ namespace Archipelago.Core.Util.Overlay
                 style |= WS_POPUP;
                 SetWindowLong(handle, GWL_STYLE, style);
 
-                // Add click-through and taskbar-hidden flags.
-                // Do NOT add WS_EX_LAYERED - it conflicts with DWM-based transparent framebuffer.
+                // Add click-through and taskbar-hidden flags. WS_EX_LAYERED is required
+                // alongside WS_EX_TRANSPARENT for reliable click-through on windows using
+                // DWM sheet-glass composition (DwmExtendFrameIntoClientArea) - without it,
+                // WM_NCHITTEST/HTTRANSPARENT is not honored and clicks get swallowed instead
+                // of falling through to the target window underneath. We never call
+                // UpdateLayeredWindow ourselves, so this does not conflict with the OpenGL/DWM
+                // transparent framebuffer - SetLayeredWindowAttributes below is a fully-opaque
+                // no-op that only exists to satisfy this requirement.
                 var extendedStyle = GetWindowLong(handle, GWL_EXSTYLE);
-                extendedStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+                extendedStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
                 SetWindowLong(handle, GWL_EXSTYLE, extendedStyle);
+                SetLayeredWindowAttributes(handle, 0, LWA_ALPHA_VALUE, LWA_ALPHA);
 
                 // Tell DWM to composite the entire client area with alpha.
                 // This is the documented way to get per-pixel OpenGL transparency on Windows.
@@ -469,6 +479,9 @@ namespace Archipelago.Core.Util.Overlay
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, uint dwNewLong);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint crKey, byte bAlpha, uint dwFlags);
 
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr hWnd);
